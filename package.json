@@ -1,0 +1,8 @@
+{
+  "name": "alphairon-christmas-invite",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Alpha Iron Christmas Event interactive invitation with RSVP",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=20" }
+}

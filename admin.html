@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RSVPs · Alpha Iron Christmas Event</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:#0a0a0c;color:#f6f4f1;font-family:'Segoe UI',system-ui,sans-serif;padding:1.5rem 1rem 3rem;max-width:900px;margin:0 auto}
+  h1{font-size:1.4rem;letter-spacing:.14em;font-weight:800}
+  h1 b{color:#e3222b}
+  .sub{color:#a9a6a3;font-size:.9rem;margin:.3rem 0 1.5rem}
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:.6rem;margin-bottom:1.5rem}
+  .stat{background:#15151a;border:1px solid rgba(255,255,255,.09);border-radius:14px;padding:1rem .6rem;text-align:center}
+  .stat strong{display:block;font-size:2rem;line-height:1.1}
+  .stat span{font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;color:#a9a6a3}
+  .stat.hi{border-color:#e3222b}
+  .stat.hi strong{color:#ff3b44}
+  .bar{display:flex;justify-content:space-between;align-items:center;margin-bottom:.8rem;gap:1rem}
+  button{background:#e3222b;color:#fff;border:0;border-radius:999px;padding:.6rem 1.2rem;font-weight:700;cursor:pointer}
+  .wrap{overflow-x:auto;border:1px solid rgba(255,255,255,.09);border-radius:14px}
+  table{width:100%;border-collapse:collapse;font-size:.92rem;min-width:520px}
+  th,td{padding:.75rem .9rem;text-align:left;border-bottom:1px solid rgba(255,255,255,.07)}
+  th{font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;color:#a9a6a3;background:#15151a}
+  tr:last-child td{border-bottom:0}
+  .yes{color:#4ade80;font-weight:700}
+  .no{color:#a9a6a3}
+  .empty{padding:2rem;text-align:center;color:#a9a6a3}
+  @media(max-width:520px){.stats{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+<h1>ALPHA <b>IRON</b> · RSVPs</h1>
+<p class="sub">Christmas Event · 21 December · updates automatically</p>
+
+<div class="stats">
+  <div class="stat hi"><strong id="head">0</strong><span>Total headcount</span></div>
+  <div class="stat"><strong id="yes">0</strong><span>Coming</span></div>
+  <div class="stat"><strong id="no">0</strong><span>Not coming</span></div>
+  <div class="stat"><strong id="all">0</strong><span>Answers</span></div>
+</div>
+
+<div class="bar"><span class="sub" id="status" style="margin:0"></span><button id="csv">Download CSV</button></div>
+<div class="wrap">
+  <table>
+    <thead><tr><th>Name</th><th>Phone</th><th>Coming?</th><th>Extra guests</th><th>Answered</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <div class="empty" id="empty">No answers yet.</div>
+</div>
+
+<script>
+var data = [];
+function td(tr, text, cls){ var c = document.createElement('td'); c.textContent = text; if (cls) c.className = cls; tr.appendChild(c); }
+function render(){
+  var rows = document.getElementById('rows'); rows.textContent = '';
+  var yes = 0, no = 0, head = 0;
+  data.slice().sort(function(a, b){ return b.at.localeCompare(a.at); }).forEach(function(r){
+    if (r.attending === 'yes') { yes++; head += 1 + (r.guests || 0); } else no++;
+    var tr = document.createElement('tr');
+    td(tr, r.name); td(tr, r.phone);
+    td(tr, r.attending === 'yes' ? 'Yes' : 'No', r.attending);
+    td(tr, r.attending === 'yes' ? String(r.guests || 0) : '—');
+    td(tr, new Date(r.at).toLocaleString());
+    rows.appendChild(tr);
+  });
+  document.getElementById('head').textContent = head;
+  document.getElementById('yes').textContent = yes;
+  document.getElementById('no').textContent = no;
+  document.getElementById('all').textContent = data.length;
+  document.getElementById('empty').style.display = data.length ? 'none' : '';
+}
+function refresh(){
+  fetch('api/rsvps').then(function(r){ return r.json(); }).then(function(d){
+    data = d; render();
+    document.getElementById('status').textContent = 'Last updated ' + new Date().toLocaleTimeString();
+  }).catch(function(){ document.getElementById('status').textContent = 'Cannot reach the server'; });
+}
+document.getElementById('csv').addEventListener('click', function(){
+  function q(v){ v = String(v); if (/^[=+\-@]/.test(v)) v = "'" + v; return '"' + v.replace(/"/g, '""') + '"'; }
+  var lines = ['Name,Phone,Attending,Extra guests,Answered'].concat(data.map(function(r){
+    return [q(r.name), q(r.phone), r.attending, r.guests || 0, r.at].join(',');
+  }));
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv' }));
+  a.download = 'alpha-iron-rsvps.csv'; a.click();
+});
+refresh(); setInterval(refresh, 8000);
+</script>
+</body>
+</html>

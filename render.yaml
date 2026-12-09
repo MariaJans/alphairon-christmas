@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: alphairon-christmas
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: node server.js
+    healthCheckPath: /healthz
+    envVars:
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: SHEET_URL
+        sync: false
+      - key: SHEET_TOKEN
+        sync: false
