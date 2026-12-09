@@ -83,16 +83,37 @@ function adminOk(req, res) {
   send(res, 401, 'Password required', 'text/plain', { 'WWW-Authenticate': 'Basic realm="Alpha Iron RSVPs"' });
   return false;
 }
-// Simple flood guard: 12 answers per minute per visitor.
+// Simple flood guard: 12 answers (or 40 visit signals) per minute per visitor.
 const hits = new Map();
-function limited(req) {
-  const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress).split(',')[0].trim();
+function limited(req, kind = 'rsvp', max = 12) {
+  const ip = kind + String(req.headers['x-forwarded-for'] || req.socket.remoteAddress).split(',')[0].trim();
   const now = Date.now();
   const recent = (hits.get(ip) || []).filter(t => now - t < 60000);
   recent.push(now);
   hits.set(ip, recent);
   if (hits.size > 5000) hits.clear();
-  return recent.length > 12;
+  return recent.length > max;
+}
+
+/* ---------- visit counting ----------
+   The invite page sends a random per-browser id when it loads ("view") and when the
+   guest taps Open invitation ("open"). No IP address or personal detail is stored.
+   Uptime monitors and bots don't run the page's script, so they aren't counted. */
+const VISITS = path.join(__dirname, 'visits.json');
+let localVisits = null;
+async function recordVisit(vid, event) {
+  const now = new Date().toISOString();
+  if (db) return db.visit(vid, event, now);
+  if (!localVisits) { try { localVisits = JSON.parse(fs.readFileSync(VISITS, 'utf8')); } catch { localVisits = {}; } }
+  const v = localVisits[vid] || (localVisits[vid] = { views: 0, opened: 0 });
+  if (event === 'view') v.views++; else v.opened++;
+  if (!ONLINE) fs.writeFileSync(VISITS, JSON.stringify(localVisits));
+}
+async function visitStats() {
+  if (db) return db.stats();
+  if (!localVisits) { try { localVisits = JSON.parse(fs.readFileSync(VISITS, 'utf8')); } catch { localVisits = {}; } }
+  const all = Object.values(localVisits);
+  return { visitors: all.length, views: all.reduce((n, v) => n + v.views, 0), opened: all.filter(v => v.opened > 0).length };
 }
 
 /* ---------- routes ---------- */
@@ -112,6 +133,32 @@ const server = http.createServer((req, res) => {
     listRsvps().then(list => send(res, 200, list), err => {
       console.error(err.message);
       send(res, 502, { error: 'storage unavailable' });
+    });
+    return;
+  }
+
+  if (method === 'GET' && p === '/api/stats') {
+    if (!adminOk(req, res)) return;
+    visitStats().then(s => send(res, 200, s), err => {
+      console.error(err.message);
+      send(res, 502, { error: 'storage unavailable' });
+    });
+    return;
+  }
+  if (req.method === 'POST' && p === '/api/visit') {
+    if (limited(req, 'visit', 40)) return send(res, 429, { error: 'too many requests' });
+    let raw = '';
+    req.on('data', c => { raw += c; if (raw.length > 500) req.destroy(); });
+    req.on('end', () => {
+      let d;
+      try { d = JSON.parse(raw); } catch { return send(res, 400, { error: 'bad json' }); }
+      if (!/^[a-z0-9]{12,40}$/.test(String(d.vid)) || (d.event !== 'view' && d.event !== 'open')) {
+        return send(res, 400, { error: 'invalid' });
+      }
+      recordVisit(d.vid, d.event).then(() => send(res, 200, { ok: true }), err => {
+        console.error(err.message);
+        send(res, 502, { error: 'could not save' });
+      });
     });
     return;
   }

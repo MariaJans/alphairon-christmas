@@ -749,7 +749,28 @@ var music = (function(){
 $('music').addEventListener('click', music.toggle);
 
 /* ================= OPEN THE INVITE ================= */
+/* Anonymous visit count for the dashboard: a random id kept in this browser, nothing personal. */
+var visitorId = (function(){
+  var id = '';
+  try { id = localStorage.getItem('alphaIronVisitor') || ''; } catch (x) {}
+  if (!/^[a-z0-9]{12,40}$/.test(id)) {
+    id = '';
+    for (var i = 0; i < 20; i++) id += 'abcdefghijklmnopqrstuvwxyz0123456789'.charAt(Math.floor(Math.random() * 36));
+    try { localStorage.setItem('alphaIronVisitor', id); } catch (x) {}
+  }
+  return id;
+})();
+function track(event){
+  if (location.protocol === 'file:' || params.has('skip')) return;
+  try {
+    fetch('api/visit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
+      body: JSON.stringify({ vid: visitorId, event: event }) }).catch(function(){});
+  } catch (x) {}
+}
+track('view');
+
 function openInvite(withSound){
+  if (withSound) track('open');
   $('gate').classList.add('open');
   document.body.classList.remove('locked');
   document.body.classList.add('opened');

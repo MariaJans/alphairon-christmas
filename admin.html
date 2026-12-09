@@ -14,6 +14,7 @@
   .stat{background:#15151a;border:1px solid rgba(255,255,255,.09);border-radius:14px;padding:1rem .6rem;text-align:center}
   .stat strong{display:block;font-size:2rem;line-height:1.1}
   .stat span{font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;color:#a9a6a3}
+  .stats.three{grid-template-columns:repeat(3,1fr)}
   .stat.hi{border-color:#e3222b}
   .stat.hi strong{color:#ff3b44}
   .bar{display:flex;justify-content:space-between;align-items:center;margin-bottom:.8rem;gap:1rem}
@@ -39,6 +40,12 @@
   <div class="stat"><strong id="no">0</strong><span>Not coming</span></div>
   <div class="stat"><strong id="all">0</strong><span>Answers</span></div>
 </div>
+<div class="stats three">
+  <div class="stat"><strong id="visitors">–</strong><span>People who opened the link</span></div>
+  <div class="stat"><strong id="opened">–</strong><span>Tapped "Open invitation"</span></div>
+  <div class="stat"><strong id="views">–</strong><span>Total page views</span></div>
+</div>
+<p class="sub" style="margin-top:-.8rem">Visits are counted per phone or browser, starting 9 December. The same person on two devices counts twice.</p>
 
 <div class="bar"><span class="sub" id="status" style="margin:0"></span><button id="csv">Download CSV</button></div>
 <div class="wrap">
@@ -75,6 +82,11 @@ function refresh(){
     data = d; render();
     document.getElementById('status').textContent = 'Last updated ' + new Date().toLocaleTimeString();
   }).catch(function(){ document.getElementById('status').textContent = 'Cannot reach the server'; });
+  fetch('api/stats').then(function(r){ return r.json(); }).then(function(s){
+    document.getElementById('visitors').textContent = s.visitors;
+    document.getElementById('opened').textContent = s.opened;
+    document.getElementById('views').textContent = s.views;
+  }).catch(function(){});
 }
 document.getElementById('csv').addEventListener('click', function(){
   function q(v){ v = String(v); if (/^[=+\-@]/.test(v)) v = "'" + v; return '"' + v.replace(/"/g, '""') + '"'; }
