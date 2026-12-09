@@ -1,3 +1,9 @@
+# Render Blueprint: one free web service + one free Postgres database.
+# Nothing to fill in: the database is linked and the dashboard password is generated.
+databases:
+  - name: alphairon-rsvps
+    plan: free
+
 services:
   - type: web
     name: alphairon-christmas
@@ -7,9 +13,9 @@ services:
     startCommand: node server.js
     healthCheckPath: /healthz
     envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: alphairon-rsvps
+          property: connectionString
       - key: ADMIN_PASSWORD
-        sync: false
-      - key: SHEET_URL
-        sync: false
-      - key: SHEET_TOKEN
-        sync: false
+        generateValue: true

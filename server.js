@@ -3,9 +3,10 @@
 // Local:   node server.js   ->  http://localhost:3000   (answers saved in rsvps.json)
 // Online:  set these environment variables on the host:
 //   ADMIN_PASSWORD  password for the /admin dashboard (user name: admin)
-//   SHEET_URL       Google Apps Script web-app URL (see google-apps-script.js)
-//   SHEET_TOKEN     the same secret you put in the Apps Script
-// With SHEET_URL set, answers are stored in the Google Sheet instead of rsvps.json.
+//   DATABASE_URL    Postgres connection string; answers are stored in the database
+// render.yaml sets both of these up automatically on Render.
+// Optional alternative to the database: SHEET_URL + SHEET_TOKEN store answers in a
+// Google Sheet instead (see google-apps-script.js).
 
 const http = require('http');
 const fs = require('fs');
@@ -16,11 +17,13 @@ const crypto = require('crypto');
 const PORT = process.env.PORT || 3000;
 const DATA = path.join(__dirname, 'rsvps.json');
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
+const DATABASE_URL = process.env.DATABASE_URL || '';
 const SHEET_URL = process.env.SHEET_URL || '';
 const SHEET_TOKEN = process.env.SHEET_TOKEN || '';
 const ONLINE = !!process.env.RENDER || process.env.NODE_ENV === 'production';
 
-/* ---------- storage: Google Sheet when configured, local file otherwise ---------- */
+/* ---------- storage: database, else Google Sheet, else local file ---------- */
+const db = DATABASE_URL ? require('./store-pg')(new (require('pg').Pool)({ connectionString: DATABASE_URL, max: 3 })) : null;
 const digits = s => String(s).replace(/\D/g, '');
 
 async function sheet(method, body) {
@@ -36,10 +39,12 @@ async function sheet(method, body) {
   return data;
 }
 async function listRsvps() {
+  if (db) return db.list();
   if (SHEET_URL) return (await sheet('GET')).rows;
   try { return JSON.parse(fs.readFileSync(DATA, 'utf8')); } catch { return []; }
 }
 async function saveRsvp(entry) {
+  if (db) { await db.save(entry); return; }
   if (SHEET_URL) { await sheet('POST', entry); return; }
   const list = await listRsvps();
   const i = list.findIndex(r => digits(r.phone) === digits(entry.phone));
@@ -91,7 +96,7 @@ function limited(req) {
 }
 
 /* ---------- routes ---------- */
-http.createServer((req, res) => {
+const server = http.createServer((req, res) => {
   const p = new URL(req.url, 'http://x').pathname;
 
   if (req.method === 'GET' && (p === '/' || p === '/index.html')) return page(res, 'index.html');
@@ -135,9 +140,11 @@ http.createServer((req, res) => {
     return;
   }
   send(res, 404, 'Not found', 'text/plain');
-}).listen(PORT, '0.0.0.0', () => {
+});
+
+(db ? db.init() : Promise.resolve()).then(() => server.listen(PORT, '0.0.0.0', () => {
   console.log('\n  Alpha Iron Christmas invite is running');
-  console.log(`  Storage: ${SHEET_URL ? 'Google Sheet' : 'rsvps.json (local file)'}   Dashboard password: ${ADMIN_PASSWORD ? 'on' : 'off'}\n`);
+  console.log(`  Storage: ${db ? 'database' : SHEET_URL ? 'Google Sheet' : 'rsvps.json (local file)'}   Dashboard password: ${ADMIN_PASSWORD ? 'on' : 'off'}\n`);
   if (ONLINE) return;
   console.log(`  On this computer:   http://localhost:${PORT}`);
   for (const list of Object.values(os.networkInterfaces())) {
@@ -146,4 +153,4 @@ http.createServer((req, res) => {
     }
   }
   console.log(`  Answers dashboard:  http://localhost:${PORT}/admin\n`);
-});
+})).catch(err => { console.error('Could not start:', err.message); process.exit(1); });
