@@ -96,24 +96,42 @@ function limited(req, kind = 'rsvp', max = 12) {
 }
 
 /* ---------- visit counting ----------
-   The invite page sends a random per-browser id when it loads ("view") and when the
-   guest taps Open invitation ("open"). No IP address or personal detail is stored.
-   Uptime monitors and bots don't run the page's script, so they aren't counted. */
+   The invite page sends a random per-browser id when it loads ("view"), when the guest
+   taps Open invitation ("open") and when they answer ("rsvp"). With it we keep the kind
+   of device and, when known, the guest's name (from a personal ?to=Name link or from
+   their RSVP). No IP address is stored. Uptime monitors and bots don't run the page's
+   script, so they aren't counted. */
+function deviceOf(ua) {
+  ua = String(ua || '');
+  const device = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad'
+    : /Android/.test(ua) ? (/Mobile/.test(ua) ? 'Android phone' : 'Android tablet')
+    : /Windows/.test(ua) ? 'Windows PC' : /Macintosh/.test(ua) ? 'Mac' : /Linux/.test(ua) ? 'Linux PC' : 'Other device';
+  const browser = /Instagram/.test(ua) ? 'Instagram' : /FBAN|FBAV/.test(ua) ? 'Facebook' : /WhatsApp/.test(ua) ? 'WhatsApp'
+    : /Edg(A|iOS)?\//.test(ua) ? 'Edge' : /SamsungBrowser/.test(ua) ? 'Samsung Internet'
+    : /CriOS|Chrome\//.test(ua) ? 'Chrome' : /FxiOS|Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : '';
+  return browser ? device + ' · ' + browser : device;
+}
 const VISITS = path.join(__dirname, 'visits.json');
 let localVisits = null;
-async function recordVisit(vid, event) {
+async function recordVisit(vid, event, name, device) {
   const now = new Date().toISOString();
-  if (db) return db.visit(vid, event, now);
+  if (db) return db.visit(vid, event, now, name, device);
   if (!localVisits) { try { localVisits = JSON.parse(fs.readFileSync(VISITS, 'utf8')); } catch { localVisits = {}; } }
-  const v = localVisits[vid] || (localVisits[vid] = { views: 0, opened: 0 });
-  if (event === 'view') v.views++; else v.opened++;
+  const v = localVisits[vid] || (localVisits[vid] = { name: '', device, first: now, views: 0, opened: 0 });
+  if (event === 'view') v.views++; else if (event === 'open') v.opened++;
+  if (name) v.name = name;
+  v.device = device; v.last = now;
   if (!ONLINE) fs.writeFileSync(VISITS, JSON.stringify(localVisits));
 }
 async function visitStats() {
   if (db) return db.stats();
   if (!localVisits) { try { localVisits = JSON.parse(fs.readFileSync(VISITS, 'utf8')); } catch { localVisits = {}; } }
   const all = Object.values(localVisits);
-  return { visitors: all.length, views: all.reduce((n, v) => n + v.views, 0), opened: all.filter(v => v.opened > 0).length };
+  return {
+    visitors: all.length, views: all.reduce((n, v) => n + v.views, 0), opened: all.filter(v => v.opened > 0).length,
+    list: all.map(v => ({ name: v.name, device: v.device, first: v.first, last: v.last, views: v.views, opened: v.opened > 0 }))
+      .sort((a, b) => String(b.last).localeCompare(String(a.last)))
+  };
 }
 
 /* ---------- routes ---------- */
@@ -152,10 +170,11 @@ const server = http.createServer((req, res) => {
     req.on('end', () => {
       let d;
       try { d = JSON.parse(raw); } catch { return send(res, 400, { error: 'bad json' }); }
-      if (!/^[a-z0-9]{12,40}$/.test(String(d.vid)) || (d.event !== 'view' && d.event !== 'open')) {
+      if (!/^[a-z0-9]{12,40}$/.test(String(d.vid)) || !['view', 'open', 'rsvp'].includes(d.event)) {
         return send(res, 400, { error: 'invalid' });
       }
-      recordVisit(d.vid, d.event).then(() => send(res, 200, { ok: true }), err => {
+      const name = String(d.name || '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, 60);
+      recordVisit(d.vid, d.event, name, deviceOf(req.headers['user-agent'])).then(() => send(res, 200, { ok: true }), err => {
         console.error(err.message);
         send(res, 502, { error: 'could not save' });
       });

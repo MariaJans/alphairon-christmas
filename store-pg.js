@@ -9,8 +9,10 @@ module.exports = pool => ({
       guests      integer NOT NULL DEFAULT 0,
       answered_at text NOT NULL
     )`);
-    await pool.query(`CREATE TABLE IF NOT EXISTS visits (
+    await pool.query(`CREATE TABLE IF NOT EXISTS visitors (
       visitor_id text PRIMARY KEY,
+      name       text NOT NULL,
+      device     text NOT NULL,
       first_seen text NOT NULL,
       last_seen  text NOT NULL,
       views      integer NOT NULL DEFAULT 0,
@@ -26,17 +28,21 @@ module.exports = pool => ({
     `INSERT INTO rsvps (phone_key, name, phone, attending, guests, answered_at) VALUES ($1, $2, $3, $4, $5, $6)
      ON CONFLICT (phone_key) DO UPDATE SET name = $2, phone = $3, attending = $4, guests = $5, answered_at = $6`,
     [String(e.phone).replace(/\D/g, ''), e.name, e.phone, e.attending, e.guests, e.at]),
-  // one row per browser: how many times it loaded the page and tapped "Open invitation"
-  visit: (vid, event, now) => pool.query(
-    `INSERT INTO visits (visitor_id, first_seen, last_seen, views, opened) VALUES ($1, $2, $2, $3, $4)
-     ON CONFLICT (visitor_id) DO UPDATE SET last_seen = $2, views = visits.views + $3, opened = visits.opened + $4`,
-    [vid, now, event === 'view' ? 1 : 0, event === 'open' ? 1 : 0]),
+  // one row per browser: device, name when known, page loads and "Open invitation" taps
+  visit: async (vid, event, now, name, device) => {
+    await pool.query(
+      `INSERT INTO visitors (visitor_id, name, device, first_seen, last_seen, views, opened) VALUES ($1, $5, $6, $2, $2, $3, $4)
+       ON CONFLICT (visitor_id) DO UPDATE SET last_seen = $2, device = $6, views = visitors.views + $3, opened = visitors.opened + $4`,
+      [vid, now, event === 'view' ? 1 : 0, event === 'open' ? 1 : 0, name, device]);
+    if (name) await pool.query('UPDATE visitors SET name = $2 WHERE visitor_id = $1', [vid, name]);
+  },
   stats: async () => {
-    const r = await pool.query('SELECT views, opened FROM visits');
+    const r = await pool.query('SELECT name, device, first_seen, last_seen, views, opened FROM visitors ORDER BY last_seen DESC');
     return {
       visitors: r.rows.length,
       views: r.rows.reduce((n, x) => n + Number(x.views), 0),
-      opened: r.rows.filter(x => Number(x.opened) > 0).length
+      opened: r.rows.filter(x => Number(x.opened) > 0).length,
+      list: r.rows.slice(0, 1000).map(x => ({ name: x.name, device: x.device, first: x.first_seen, last: x.last_seen, views: Number(x.views), opened: Number(x.opened) > 0 }))
     };
   }
 });

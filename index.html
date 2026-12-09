@@ -760,11 +760,11 @@ var visitorId = (function(){
   }
   return id;
 })();
-function track(event){
+function track(event, name){
   if (location.protocol === 'file:' || params.has('skip')) return;
   try {
     fetch('api/visit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
-      body: JSON.stringify({ vid: visitorId, event: event }) }).catch(function(){});
+      body: JSON.stringify({ vid: visitorId, event: event, name: name || guestName }) }).catch(function(){});
   } catch (x) {}
 }
 track('view');
@@ -859,6 +859,7 @@ if (params.has('skip')) openInvite(false);
     function finish(){
       try { localStorage.setItem(KEY, JSON.stringify(r)); } catch (x) {}
       btn.disabled = false; btn.textContent = 'Send my answer';
+      track('rsvp', r.name);
       showDone(r);
       if (r.attending === 'yes') {
         var box = done.getBoundingClientRect();
