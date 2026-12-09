@@ -98,15 +98,16 @@ function limited(req) {
 /* ---------- routes ---------- */
 const server = http.createServer((req, res) => {
   const p = new URL(req.url, 'http://x').pathname;
+  const method = req.method === 'HEAD' ? 'GET' : req.method;   // uptime monitors use HEAD
 
-  if (req.method === 'GET' && (p === '/' || p === '/index.html')) return page(res, 'index.html');
-  if (req.method === 'GET' && p === '/healthz') return send(res, 200, 'ok', 'text/plain');
+  if (method === 'GET' && (p === '/' || p === '/index.html')) return page(res, 'index.html');
+  if (method === 'GET' && p === '/healthz') return send(res, 200, 'ok', 'text/plain');
 
-  if (req.method === 'GET' && (p === '/admin' || p === '/admin.html')) {
+  if (method === 'GET' && (p === '/admin' || p === '/admin.html')) {
     if (adminOk(req, res)) page(res, 'admin.html');
     return;
   }
-  if (req.method === 'GET' && p === '/api/rsvps') {
+  if (method === 'GET' && p === '/api/rsvps') {
     if (!adminOk(req, res)) return;
     listRsvps().then(list => send(res, 200, list), err => {
       console.error(err.message);
