@@ -2,3 +2,4 @@ rsvps.json
 node_modules/
 .env
 visits.json
+settings.json

@@ -68,6 +68,56 @@ function page(res, file) {
     send(res, 200, buf, 'text/html; charset=utf-8');
   });
 }
+/* ---------- dashboard password ----------
+   Starts as ADMIN_PASSWORD from the host. The owner can change it from the dashboard;
+   the new one is kept as a salted scrypt hash in the database (never in plain text).
+   Forgotten it? Change ADMIN_PASSWORD on the host: a new value there replaces the
+   dashboard-set password. */
+const SETTINGS = path.join(__dirname, 'settings.json');
+const envFp = crypto.createHash('sha256').update('fp:' + ADMIN_PASSWORD).digest('hex');
+let pwOverride = null;
+async function readSetting(key) {
+  if (db) return db.getSetting(key);
+  try { return JSON.parse(fs.readFileSync(SETTINGS, 'utf8'))[key] || null; } catch { return null; }
+}
+async function writeSetting(key, value) {
+  if (db) return db.setSetting(key, value);
+  let all = {};
+  try { all = JSON.parse(fs.readFileSync(SETTINGS, 'utf8')); } catch {}
+  all[key] = value;
+  fs.writeFileSync(SETTINGS, JSON.stringify(all));
+}
+async function loadPassword() {
+  let o = null;
+  try { o = JSON.parse(await readSetting('admin_password')); } catch {}
+  pwOverride = o && o.envFp === envFp && o.salt && o.hash ? o : null;   // host value changed -> host wins
+}
+function passwordOk(pass) {
+  if (pwOverride) {
+    const given = crypto.scryptSync(pass, Buffer.from(pwOverride.salt, 'hex'), 32);
+    return crypto.timingSafeEqual(given, Buffer.from(pwOverride.hash, 'hex'));
+  }
+  const a = crypto.createHash('sha256').update(pass).digest();
+  const b = crypto.createHash('sha256').update(ADMIN_PASSWORD).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+async function changePassword(next) {
+  const salt = crypto.randomBytes(16);
+  const o = { salt: salt.toString('hex'), hash: crypto.scryptSync(next, salt, 32).toString('hex'), envFp };
+  await writeSetting('admin_password', JSON.stringify(o));
+  pwOverride = o;
+}
+const authFails = new Map();   // slows down password guessing: 15 wrong tries per 10 minutes per visitor
+function tooManyFails(req, add) {
+  const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress).split(',')[0].trim();
+  const now = Date.now();
+  const recent = (authFails.get(ip) || []).filter(t => now - t < 600000);
+  if (add) recent.push(now);
+  authFails.set(ip, recent);
+  if (authFails.size > 5000) authFails.clear();
+  return recent.length >= 15;
+}
+
 // Dashboard access. Online it is refused unless a password is configured.
 function adminOk(req, res) {
   if (!ADMIN_PASSWORD) {
@@ -77,9 +127,9 @@ function adminOk(req, res) {
   }
   const given = Buffer.from((req.headers.authorization || '').replace(/^Basic\s+/i, ''), 'base64').toString();
   const pass = given.slice(given.indexOf(':') + 1);
-  const a = crypto.createHash('sha256').update(pass).digest();
-  const b = crypto.createHash('sha256').update(ADMIN_PASSWORD).digest();
-  if (given.includes(':') && crypto.timingSafeEqual(a, b)) return true;
+  if (tooManyFails(req, false)) { send(res, 429, 'Too many wrong passwords. Try again in 10 minutes.', 'text/plain'); return false; }
+  if (given.includes(':') && passwordOk(pass)) return true;
+  if (given.includes(':')) tooManyFails(req, true);
   send(res, 401, 'Password required', 'text/plain', { 'WWW-Authenticate': 'Basic realm="Alpha Iron RSVPs"' });
   return false;
 }
@@ -163,6 +213,25 @@ const server = http.createServer((req, res) => {
     });
     return;
   }
+  if (req.method === 'POST' && p === '/api/password') {
+    if (!ADMIN_PASSWORD) return send(res, 400, { error: 'No password is set up on this server.' });
+    if (!adminOk(req, res)) return;
+    let raw = '';
+    req.on('data', c => { raw += c; if (raw.length > 2000) req.destroy(); });
+    req.on('end', () => {
+      let d;
+      try { d = JSON.parse(raw); } catch { return send(res, 400, { error: 'bad json' }); }
+      const current = String(d.current || ''), next = String(d.next || '');
+      if (!passwordOk(current)) { tooManyFails(req, true); return send(res, 403, { error: 'The current password is not correct.' }); }
+      if (next.length < 8 || next.length > 100) return send(res, 400, { error: 'The new password must be 8 to 100 characters.' });
+      if (/[^\x20-\x7e]/.test(next) || next.includes(':')) return send(res, 400, { error: 'Use letters, numbers and symbols only, without a colon (:).' });
+      changePassword(next).then(() => send(res, 200, { ok: true }), err => {
+        console.error(err.message);
+        send(res, 502, { error: 'Could not save the new password.' });
+      });
+    });
+    return;
+  }
   if (req.method === 'POST' && p === '/api/visit') {
     if (limited(req, 'visit', 40)) return send(res, 429, { error: 'too many requests' });
     let raw = '';
@@ -209,7 +278,7 @@ const server = http.createServer((req, res) => {
   send(res, 404, 'Not found', 'text/plain');
 });
 
-(db ? db.init() : Promise.resolve()).then(() => server.listen(PORT, '0.0.0.0', () => {
+(db ? db.init() : Promise.resolve()).then(loadPassword).then(() => server.listen(PORT, '0.0.0.0', () => {
   console.log('\n  Alpha Iron Christmas invite is running');
   console.log(`  Storage: ${db ? 'database' : SHEET_URL ? 'Google Sheet' : 'rsvps.json (local file)'}   Dashboard password: ${ADMIN_PASSWORD ? 'on' : 'off'}\n`);
   if (ONLINE) return;

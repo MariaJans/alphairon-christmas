@@ -9,6 +9,7 @@ module.exports = pool => ({
       guests      integer NOT NULL DEFAULT 0,
       answered_at text NOT NULL
     )`);
+    await pool.query('CREATE TABLE IF NOT EXISTS settings (key text PRIMARY KEY, value text NOT NULL)');
     await pool.query(`CREATE TABLE IF NOT EXISTS visitors (
       visitor_id text PRIMARY KEY,
       name       text NOT NULL,
@@ -19,6 +20,12 @@ module.exports = pool => ({
       opened     integer NOT NULL DEFAULT 0
     )`);
   },
+  getSetting: async key => {
+    const r = await pool.query('SELECT value FROM settings WHERE key = $1', [key]);
+    return r.rows.length ? r.rows[0].value : null;
+  },
+  setSetting: (key, value) => pool.query(
+    'INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = $2', [key, value]),
   list: async () => {
     const r = await pool.query('SELECT name, phone, attending, guests, answered_at FROM rsvps ORDER BY answered_at DESC');
     return r.rows.map(x => ({ name: x.name, phone: x.phone, attending: x.attending, guests: x.guests, at: x.answered_at }));

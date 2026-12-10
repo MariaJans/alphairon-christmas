@@ -15,6 +15,11 @@
   .stat strong{display:block;font-size:2rem;line-height:1.1}
   .stat span{font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;color:#a9a6a3}
   .stats.three{grid-template-columns:repeat(3,1fr)}
+  .head{display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap}
+  button.ghost{background:transparent;border:1px solid rgba(255,255,255,.25);font-weight:600}
+  .pw{background:#15151a;border:1px solid rgba(255,255,255,.09);border-radius:14px;padding:1.1rem;margin:1rem 0;display:grid;gap:.8rem;max-width:420px}
+  .pw label{display:grid;gap:.35rem;font-size:.8rem;color:#a9a6a3}
+  .pw input{background:#0a0a0c;border:1px solid rgba(255,255,255,.15);border-radius:10px;padding:.7rem .8rem;color:#f6f4f1;font:inherit}
   h2{font-size:.8rem;letter-spacing:.16em;text-transform:uppercase;color:#a9a6a3;margin:1.6rem 0 .7rem}
   .stat.hi{border-color:#e3222b}
   .stat.hi strong{color:#ff3b44}
@@ -32,7 +37,14 @@
 </style>
 </head>
 <body>
-<h1>ALPHA <b>IRON</b> · RSVPs</h1>
+<div class="head"><h1>ALPHA <b>IRON</b> · RSVPs</h1><button class="ghost" id="pwOpen">Change password</button></div>
+<form id="pwForm" class="pw" hidden>
+  <label>Current password<input type="password" id="pwCur" autocomplete="current-password" required></label>
+  <label>New password (at least 8 characters)<input type="password" id="pwNew" autocomplete="new-password" minlength="8" maxlength="100" required></label>
+  <label>Repeat new password<input type="password" id="pwRep" autocomplete="new-password" required></label>
+  <div><button type="submit">Save new password</button> <button type="button" class="ghost" id="pwCancel">Cancel</button></div>
+  <p class="sub" id="pwMsg" style="margin:0"></p>
+</form>
 <p class="sub">Christmas Event · 21 December · updates automatically</p>
 
 <div class="stats">
@@ -119,7 +131,24 @@ document.getElementById('csv').addEventListener('click', function(){
   a.href = URL.createObjectURL(new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv' }));
   a.download = 'alpha-iron-rsvps.csv'; a.click();
 });
-refresh(); setInterval(refresh, 8000);
+var pwForm = document.getElementById('pwForm'), pwMsg = document.getElementById('pwMsg');
+document.getElementById('pwOpen').addEventListener('click', function(){ pwForm.hidden = !pwForm.hidden; pwMsg.textContent = ''; });
+document.getElementById('pwCancel').addEventListener('click', function(){ pwForm.hidden = true; pwForm.reset(); });
+pwForm.addEventListener('submit', function(e){
+  e.preventDefault();
+  var cur = document.getElementById('pwCur').value, nw = document.getElementById('pwNew').value;
+  if (nw !== document.getElementById('pwRep').value) { pwMsg.textContent = 'The two new passwords do not match.'; return; }
+  pwMsg.textContent = 'Saving…';
+  fetch('api/password', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ current: cur, next: nw }) })
+    .then(function(r){ return r.json().then(function(d){ return { ok: r.ok, d: d }; }); })
+    .then(function(r){
+      if (!r.ok) { pwMsg.textContent = r.d.error || 'Could not change the password.'; return; }
+      pwMsg.textContent = 'Password changed. Sign in again with the new one.';
+      clearInterval(timer);
+      setTimeout(function(){ location.reload(); }, 1800);
+    }).catch(function(){ pwMsg.textContent = 'Could not reach the server.'; });
+});
+refresh(); var timer = setInterval(refresh, 8000);
 </script>
 </body>
 </html>
