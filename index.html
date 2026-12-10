@@ -132,7 +132,7 @@ h2 em{font-style:normal;color:var(--red-hot)}
     linear-gradient(115deg,transparent 60%,rgba(255,60,70,.12) 60.3%,transparent 61%),
     linear-gradient(65deg,transparent 30%,rgba(255,255,255,.05) 30.3%,transparent 31%);
 }
-.hero{min-height:100svh;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding-top:6.5rem;padding-bottom:5rem;z-index:2}
+.hero{min-height:100svh;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding-top:6.5rem;padding-bottom:6.5rem;z-index:2}
 .lights{position:absolute;top:0;left:-2%;right:-2%;height:70px;z-index:3;pointer-events:none}
 .lights svg{width:100%;height:100%;overflow:visible}
 .bulb{animation:twinkle 1.8s ease-in-out infinite}
@@ -165,8 +165,13 @@ body.opened .title .ch{animation:slam .55s cubic-bezier(.2,1.3,.4,1) forwards}
 .perks b{color:var(--red-hot);margin:0 .35em;font-weight:800}
 .hero-in{opacity:0;transform:translateY(22px)}
 body.opened .hero-in{animation:rise .9s ease forwards;animation-delay:var(--d,1.2s)}
-.scroll-cue{position:absolute;bottom:1.4rem;left:50%;transform:translateX(-50%);width:24px;height:38px;border:2px solid rgba(255,255,255,.35);border-radius:14px}
-.scroll-cue::after{content:"";position:absolute;left:50%;top:7px;width:4px;height:8px;margin-left:-2px;border-radius:2px;background:var(--red-hot);animation:cue 1.6s ease-in-out infinite}
+.btn svg{width:1.1em;height:1.1em;flex:none}
+.scroll-cue{position:absolute;left:0;right:0;bottom:1.1rem;display:flex;flex-direction:column;align-items:center;gap:.1rem;text-decoration:none;font-family:var(--cond);font-weight:600;font-size:.95rem;letter-spacing:.26em;text-transform:uppercase;color:var(--white)}
+.scroll-cue span{display:flex;flex-direction:column;color:var(--red-hot);animation:cue 1.4s ease-in-out infinite}
+.scroll-cue svg{width:26px;height:26px;margin-bottom:-15px}
+/* floating RSVP button: appears once the guest has scrolled past the first screen */
+#rsvpFab{position:fixed;left:1rem;bottom:calc(1rem + env(safe-area-inset-bottom));z-index:70;font-size:1.05rem;padding:.9rem 1.5rem;opacity:0;transform:translateY(20px);pointer-events:none;transition:opacity .35s ease,transform .35s ease}
+#rsvpFab.show{opacity:1;transform:none;pointer-events:auto}
 
 /* ---------- COUNTDOWN ---------- */
 .count{display:grid;grid-template-columns:repeat(4,1fr);gap:.6rem;max-width:620px;margin:0 auto}
@@ -247,7 +252,7 @@ body.opened #music{opacity:1}
 @keyframes twinkle{0%,100%{opacity:1}50%{opacity:.25}}
 @keyframes slam{to{opacity:1;transform:none}}
 @keyframes rise{to{opacity:1;transform:none}}
-@keyframes cue{0%{opacity:0;transform:translateY(0)}40%{opacity:1}100%{opacity:0;transform:translateY(14px)}}
+@keyframes cue{0%,100%{transform:translateY(0)}50%{transform:translateY(8px)}}
 @keyframes eq{from{transform:scaleY(1)}to{transform:scaleY(3.4)}}
 
 @media (min-width:760px){
@@ -325,13 +330,13 @@ body.opened #music{opacity:1}
         <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>6 PM – 9 PM</span>
       </div>
       <p class="perks hero-in" style="--d:1.9s">Competitions<b>•</b>Gifts<b>•</b>DJ<br>Food<b>•</b>Beverages</p>
-      <a href="#rsvp" class="btn hero-in" style="--d:2.1s">Confirm my spot</a>
-      <div class="scroll-cue hero-in" style="--d:2.6s" aria-hidden="true"></div>
+      <a href="#details" class="btn hero-in" style="--d:2.1s">See what's waiting <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></a>
+      <a href="#details" class="scroll-cue hero-in" style="--d:2.6s">Scroll down<span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></span></a>
     </section>
   </div>
 
   <!-- ============ COUNTDOWN ============ -->
-  <section>
+  <section id="details">
     <p class="eyebrow reveal">The countdown is on</p>
     <h2 class="reveal">Get <em>ready</em></h2>
     <div class="count reveal" id="count">
@@ -446,6 +451,7 @@ body.opened #music{opacity:1}
   </a>
 </footer>
 
+<a href="#rsvp" class="btn" id="rsvpFab">Confirm my spot</a>
 <button id="music" aria-label="Toggle music" aria-pressed="false"><i></i><i></i><i></i><i></i></button>
 
 <script>
@@ -779,6 +785,15 @@ function openInvite(withSound){
 }
 $('openBtn').addEventListener('click', function(){ openInvite(true); });
 if (params.has('skip')) openInvite(false);
+
+/* ================= FLOATING RSVP BUTTON ================= */
+(function(){
+  var fab = $('rsvpFab'), pastHero = false, atRsvp = false;
+  if (!('IntersectionObserver' in window)) { fab.classList.add('show'); return; }
+  function update(){ fab.classList.toggle('show', pastHero && !atRsvp); }
+  new IntersectionObserver(function(e){ pastHero = !e[0].isIntersecting; update(); }, { threshold: 0.350 }).observe(document.querySelector('.hero-wrap'));
+  new IntersectionObserver(function(e){ atRsvp = e[0].isIntersecting; update(); }, { threshold: 0.050 }).observe($('rsvp'));
+})();
 
 /* ================= SCROLL REVEAL ================= */
 (function(){
